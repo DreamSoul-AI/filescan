@@ -607,3 +607,68 @@ MIT License — see [LICENSE](LICENSE) file.
 
 **Made with ❤️ by [DreamSoul](https://github.com/DreamSoul-AI)**
 
+
+## Recorded Meta AST graphs
+
+Python remains the default AST scanner. These optional commands import saved
+[schema-v2 Meta AST graphs](https://github.com/metacall/meta-ast/tree/b8a8f9e7e55d7a076210f907adf1a96171b7738f)
+and preserve their symbol kinds, source ranges and supported graph edges.
+No parser, grammar package or executable is installed or downloaded by FileScan.
+
+`inputs.json` is a JSON array of absolute source-file paths under `ROOT`.
+List the intended inputs explicitly; coverage describes this list, not every
+file that text search may find under the root.
+
+```bash
+filescan import-meta-ast ROOT --inputs inputs.json --graph saved-graph.json -o result
+filescan search ROOT ordinary --nodes result_nodes.csv --edges result_edges.csv --coverage result_coverage.json
+```
+
+Repeat `--graph` for multiple saved graphs. Import writes node/edge CSV, JSON
+and a bound coverage receipt. It rejects graph sources outside the manifest.
+Search validates the receipt against the root, current source bytes and both tables.
+Omitting `--coverage` keeps the existing search behavior.
+
+### Same-run source evidence
+
+A saved graph does not by itself establish which source bytes produced it.
+When an existing native-run record includes before/after source hashes, graph
+hashes and the fixed producer identity, pass it with `--run-evidence RECORD`.
+Do not reconstruct a record afterwards to certify an old graph.
+
+For a new authorized run, the explicit capture command collects these hashes
+around the producer, then imports that run's graph:
+
+```bash
+filescan capture-meta-ast ROOT --inputs inputs.json --executable /path/to/approved/meta-ast -o result --timeout 15
+```
+
+The executable must be supplied explicitly and match the pinned Meta AST 0.7.1
+artifact hash. It is never fetched automatically. Normal host protection and
+execution permissions still apply. Each capture keeps its output and evidence
+in a separate run directory. Nonzero exit, timeout, invalid output or source
+changes produce a failure record, not successful run evidence.
+
+| Result | Meaning |
+| --- | --- |
+| `COMPLETE` | All listed inputs are included and native-run source/graph evidence matches. This does not prove every symbol or semantic relation is complete. |
+| `PARTIAL` | Some listed inputs are skipped or unknown; usable graph data is retained. |
+| `UNVERIFIED` | Graph/source version is not established. Tables may be inspected as historical data; search prints an explicit warning. |
+| `UNSUPPORTED_INPUTS` | No listed input is supported; no analyzed tables are produced. |
+
+Import/capture exit codes: 0 complete, 3 partial or unverified tables, 2 no analyzed
+tables, 1 rejected evidence or failed execution. A successful search exit code
+means the query ran, not that every language was analyzed.
+
+The fixed backend lists Python, JavaScript, TypeScript, TSX, C, C++, Rust, Go
+and Ruby. Native capture and search have been exercised on a C header; saved
+C/C++ declarations and definitions have been imported and searched. This does
+not claim end-to-end validation of all nine languages. C#, F# and VB.NET are
+not supported by this backend. The adapter currently accepts file/symbol nodes
+and ownership/import edges; other graph forms are rejected rather than invented.
+Mixed unsupported input is reported explicitly and does not gain semantic labels.
+The existing Python scanner and its relationships are unchanged.
+
+These commands are available from a checkout or wheel built from this revision;
+an older PyPI release may not include them. Publishing a new PyPI version is a
+separate release step.

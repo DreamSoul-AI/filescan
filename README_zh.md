@@ -357,3 +357,55 @@ python -m examples.scan_data
 
 MIT License
 
+
+# 导入 Meta AST 图
+
+Python 仍是默认 AST 扫描器。新增的可选入口可以读取已保存的
+[Meta AST schema-v2 图](https://github.com/metacall/meta-ast/tree/b8a8f9e7e55d7a076210f907adf1a96171b7738f)，
+保留原生符号类别、源码范围和已支持的关系。FileScan 不自动安装或下载解析器、语法包或可执行程序。
+
+`inputs.json` 是 ROOT 内本次源文件绝对路径的 JSON 数组。覆盖结果只对应这份明确清单，
+不代表文本搜索根目录下的所有文件都已分析。
+
+```bash
+filescan import-meta-ast ROOT --inputs inputs.json --graph saved-graph.json -o result
+filescan search ROOT ordinary --nodes result_nodes.csv --edges result_edges.csv --coverage result_coverage.json
+```
+
+多个图可重复传入 `--graph`。导入生成节点 CSV、关系 CSV、JSON 和绑定覆盖回执；
+图包含清单外的源码时会拒绝导入。搜索核对回执的根目录、当前源文件字节与两张表。
+不传 `--coverage` 时沿用已有搜索行为。
+
+## 同轮源码证据
+
+旧图本身不能证明它由当前源码生成。已有原生运行记录包含执行前后源码哈希、图哈希和固定程序身份时，
+可以传入 `--run-evidence RECORD`。不能事后生成清单来认证旧图。
+
+新一次获准的运行可以用采集命令，在执行前后采样并直接接入产表：
+
+```bash
+filescan capture-meta-ast ROOT --inputs inputs.json --executable /path/to/approved/meta-ast -o result --timeout 15
+```
+
+程序必须显式提供，且 SHA256 与固定的 Meta AST 0.7.1 制品相同，不会自动下载。
+执行仍遵守当前宿主权限和正常防护。每次运行保留独立目录；程序失败、超时、输出损坏或源码漂移时，
+只保留失败记录，不生成成功运行证据。
+
+| 结果 | 如何理解 |
+| --- | --- |
+| `COMPLETE` | 清单全部纳入，同轮原生源码与图证据匹配；不代表所有符号和语义关系都完整 |
+| `PARTIAL` | 部分输入跳过或未知，保留可用图数据 |
+| `UNVERIFIED` | 图与源码版本未核实，可查看历史表，但搜索明确提示不能核实当前源码 |
+| `UNSUPPORTED_INPUTS` | 清单没有受支持的输入，不生成已分析的表 |
+
+导入/采集退出码：0 为完整，3 为部分或未核实但有表，2 为无已分析的表，1 为证据被拒或执行失败。
+搜索退出成功只表示查询执行了，不表示所有语言分析成功。
+
+固定后端列出 Python、JavaScript、TypeScript、TSX、C、C++、Rust、Go、Ruby。
+当前真实原生采集和搜索验证了一个 C 标头，已存 C/C++ 图的声明、定义导入及搜索也已验证，
+不据此声称九种语言都完成端到端验收。该后端不支持 C#、F#、VB.NET。
+适配器目前接收 file/symbol 节点与 ownership/import 关系，其他图类型明确拒绝，不猜造关系。
+混合项目中的不支持输入会单独显示，文本命中不会获得不存在的语义标签。原 Python 扫描及其关系不变。
+
+以上命令适用于从本次修订构建的源码或 wheel；旧 PyPI 版本可能不含这些命令。
+新的 PyPI 分发属于单独的版本发布步骤。

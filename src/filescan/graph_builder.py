@@ -4,6 +4,7 @@ import json
 import re
 from pathlib import Path
 from collections import defaultdict
+from itertools import islice
 from typing import Dict, List, Optional, Tuple, Union
 
 from .scanner import Scanner
@@ -77,6 +78,26 @@ class GraphBuilder:
 
     def has_ast(self) -> bool:
         return bool(self.ast.nodes)
+
+    def extract_node_source(self, root: Union[str, Path], node_id: str) -> Optional[str]:
+        """Read the recorded line range of an AST node from the scan root."""
+        node = self.ast.nodes.get(node_id)
+        if not node or not node.get("module_path"):
+            return None
+
+        try:
+            start = int(node["lineno"])
+            end = int(node["end_lineno"])
+            directory = Path(root).resolve()
+            source = (directory / node["module_path"]).resolve()
+            if start < 1 or end < start or not source.is_relative_to(directory):
+                return None
+            with source.open(encoding="utf-8") as stream:
+                snippet = "".join(islice(stream, start - 1, end))
+        except (KeyError, TypeError, ValueError, OSError, RuntimeError):
+            return None
+
+        return snippet or None
 
     # =====================================================
     # EXPORT
@@ -467,7 +488,7 @@ class GraphBuilder:
                 try:
                     start = int(lineno)
                     end = int(end_lineno)
-                    self.ast.symbols_by_file[module_path].append((start, end, nid))
+                    self.ast.symbols_by_file[os.path.normpath(module_path)].append((start, end, nid))
                 except Exception:
                     pass
 

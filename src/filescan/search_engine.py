@@ -11,6 +11,7 @@ from typing import List, Dict, Any, Optional
 
 PRIORITY = {
     "definition": 0,
+    "declaration": 0,
     "inherits": 1,
     "calls": 2,
     "references": 3,
@@ -61,6 +62,7 @@ class SearchEngine:
             container_id = self._find_symbol_at(
                 module_path,
                 m["line"],
+                target_ids,
             )
 
             container = (
@@ -74,10 +76,11 @@ class SearchEngine:
             # -------------------------------------------------
             # 1️⃣ Definition
             # -------------------------------------------------
-            if container and container.get("lineno"):
+            is_target = not target_ids or container_id in target_ids
+            if is_target and container and container.get("lineno"):
                 try:
                     if int(container["lineno"]) == m["line"]:
-                        match_type = "definition"
+                        match_type = "declaration" if container.get("kind") == "declaration" else "definition"
                 except (ValueError, TypeError):
                     pass
 
@@ -113,18 +116,21 @@ class SearchEngine:
     # Symbol Resolver
     # -------------------------------------------------
 
-    def _find_symbol_at(self, module_path: str, line: int) -> Optional[str]:
+    def _find_symbol_at(
+        self, module_path: str, line: int, target_ids: Optional[set[str]] = None
+    ) -> Optional[str]:
 
         candidates = []
 
         for start, end, nid in self.graph.symbols_by_file.get(module_path, []):
             if start <= line <= end:
-                candidates.append((end - start, nid))
+                is_target = start == line and target_ids is not None and nid in target_ids
+                candidates.append((not is_target, end - start, nid))
 
         if not candidates:
             return None
 
-        return min(candidates)[1]
+        return min(candidates)[2]
 
     # -------------------------------------------------
     # Ripgrep Layer

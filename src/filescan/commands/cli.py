@@ -2,6 +2,7 @@ import argparse
 from pathlib import Path
 
 from ..graph_builder import GraphBuilder
+from ..coverage import read_coverage, print_coverage
 from ..search_engine import SearchEngine
 from ..file_watcher import FileWatcher
 
@@ -89,6 +90,16 @@ def cmd_search(args):
     nodes_csv = Path(args.nodes)
     edges_csv = Path(args.edges)
 
+    if getattr(args, 'coverage', None):
+        try:
+            coverage = read_coverage(args.coverage, root, nodes_csv, edges_csv)
+        except (OSError, ValueError, KeyError, TypeError) as error:
+            raise SystemExit(f"Coverage receipt rejected: {error}") from error
+        print_coverage(coverage, root)
+        if not coverage['tables_available']:
+            print('No analyzed graph is available; semantic search was not performed.')
+            raise SystemExit(2)
+
     if not nodes_csv.exists() or not edges_csv.exists():
         raise SystemExit("AST graph CSV files not found.")
 
@@ -121,7 +132,8 @@ def cmd_search(args):
         print(f"[{match_type.upper()}]  {file_path}:{line}")
 
         if symbol:
-            print(f"Symbol: {symbol.get('qualified_name')}")
+            name = symbol.get("qualified_name") or symbol.get("name") or "<unnamed symbol>"
+            print(f"Symbol: {name}")
         else:
             print("Symbol: <no semantic symbol>")
 
@@ -132,9 +144,10 @@ def cmd_search(args):
             printed_symbols.add(sid)
             snippet = builder.extract_node_source(root, sid)
             if snippet:
-                print("\n--- Definition Source ---")
+                source_type = "Declaration" if symbol and symbol.get("kind") == "declaration" else "Definition"
+                print(f"\n--- {source_type} Source ---")
                 print(snippet.rstrip())
-                print("--- End Definition ---")
+                print(f"--- End {source_type} ---")
 
         print()
 
@@ -211,6 +224,34 @@ def cmd_uml(args):
 # CLI
 # =====================================================
 
+def cmd_import_meta_ast(args):
+    import json
+    from ..meta_ast_import import import_recorded_graphs
+    try:
+        inputs = json.loads(Path(args.inputs).read_text(encoding='utf-8-sig'))
+        if not isinstance(inputs, list) or not all(isinstance(p, str) for p in inputs):
+            raise ValueError('inputs must be a JSON array of source file paths')
+        result = import_recorded_graphs(args.root, inputs, args.graph, args.output, args.run_evidence)
+    except (OSError, ValueError, KeyError, TypeError, AssertionError) as error:
+        raise SystemExit(f"Recorded Meta AST import rejected: {error}") from error
+    if result:
+        raise SystemExit(result)
+
+
+def cmd_capture_meta_ast(args):
+    import json
+    from ..meta_ast_import import capture_native_graph
+    try:
+        inputs = json.loads(Path(args.inputs).read_text(encoding='utf-8-sig'))
+        if not isinstance(inputs, list) or not all(isinstance(p, str) for p in inputs):
+            raise ValueError('inputs must be a JSON array of source paths')
+        result = capture_native_graph(args.root, inputs, args.executable, args.output, args.timeout)
+    except (OSError, ValueError, KeyError, TypeError, AssertionError) as error:
+        raise SystemExit(f"Meta AST capture rejected: {error}") from error
+    if result:
+        raise SystemExit(result)
+
+
 def main():
     parser = argparse.ArgumentParser()
     sub = parser.add_subparsers(dest="command", required=True)
@@ -246,6 +287,7 @@ def main():
     search.add_argument("query", help="Search query")
     search.add_argument("--nodes", required=True, help="Path to AST *_nodes.csv")
     search.add_argument("--edges", required=True, help="Path to AST *_edges.csv")
+    search.add_argument("--coverage", help="Coverage JSON bound to this root, sources and graph tables")
     search.set_defaults(func=cmd_search)
 
     # ----------------------
@@ -289,6 +331,22 @@ def main():
         help="Markdown title",
     )
     uml.set_defaults(func=cmd_uml)
+
+    recorded = sub.add_parser('import-meta-ast', help='Import saved Meta AST graphs without running a parser')
+    recorded.add_argument('root', help='Root for recorded source paths')
+    recorded.add_argument('--inputs', required=True, help='JSON array of explicitly requested source paths')
+    recorded.add_argument('--graph', required=True, action='append', help='Saved schema-v2 graph JSON; repeat as needed')
+    recorded.add_argument('-o', '--output', required=True, help='Prefix for tables and bound coverage receipt')
+    recorded.add_argument('--run-evidence', help='Existing native-run before/after input hashes and graph hashes; never reconstructed after the run')
+    recorded.set_defaults(func=cmd_import_meta_ast)
+
+    capture = sub.add_parser('capture-meta-ast', help='Explicitly run pinned Meta AST and capture same-run input/graph evidence')
+    capture.add_argument('root')
+    capture.add_argument('--inputs', required=True, help='JSON array of requested source paths')
+    capture.add_argument('--executable', required=True, help='Explicit approved official executable; SHA256 must match pinned artifact')
+    capture.add_argument('--timeout', type=float, default=15)
+    capture.add_argument('-o', '--output', required=True)
+    capture.set_defaults(func=cmd_capture_meta_ast)
 
     args = parser.parse_args()
     args.func(args)
