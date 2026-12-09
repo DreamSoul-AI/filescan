@@ -1,11 +1,12 @@
 # filescan
 
-**filescan** 是一个轻量级 Python 工具，用于扫描：
+[English](README.md)
 
-* 📁 **文件系统结构**
-* 🧠 **Python 语义结构（AST）**
+**filescan** 把目录结构和代码结构导出为可查询的节点表和边表。当前用法包括：
 
-并将它们导出为**扁平图结构（Flat Graph）表示**。
+* **扫描目录结构**。用 `filescan scan` 列出文件和目录及其从属关系。
+* **扫描 Python 源码**。用 `filescan scan --ast` 调用内置 Astroid 解析器。
+* **用 Meta AST 从源码扫描多语言项目**。用 [`filescan capture-meta-ast`](#用-meta-ast-扫描源码) 启动固定版本的 Meta AST，直接从源码生成图、节点表、关系表和覆盖回执。手头已有图时，可用 [`filescan import-meta-ast`](#导入-meta-ast-图) 导入。
 
 不同于传统的嵌套树结构，`filescan` 生成的是稳定的 **节点 + 边 列表**，使输出结果：
 
@@ -14,11 +15,11 @@
 * 更高效地用于 LLM 输入
 * 适合图分析和代码理解
 
-文件系统扫描与 AST 扫描采用统一的图模型设计。
+文件系统和代码结构共用节点表和边表的输出形式。
 
 ---
 
-# 为什么使用扁平图结构？
+## 为什么使用扁平图结构？
 
 传统树结构：
 
@@ -46,9 +47,9 @@ edges.csv
 
 ---
 
-# 功能特性
+## 功能特性
 
-## 📁 文件系统扫描
+### 📁 文件系统扫描
 
 * 递归遍历目录
 * 稳定、确定性的输出顺序
@@ -59,7 +60,7 @@ edges.csv
 
 ---
 
-## 🧠 Python AST 扫描
+### 🧠 Python AST 扫描
 
 * 模块检测
 * 类检测
@@ -77,7 +78,12 @@ edges.csv
 
 ---
 
-## ⚙ 通用特性
+### Meta AST 多语言扫描
+
+* 从源码运行固定版本的 Meta AST，并将本轮生成的图转换成 FileScan 的节点表和关系表。
+* 保存同轮源码和图的核验依据，搜索时可读取覆盖回执。
+
+### ⚙ 通用特性
 
 * 统一的图结构 schema
 * 文件系统与 AST 扫描 API 一致
@@ -86,7 +92,7 @@ edges.csv
 
 ---
 
-# 安装
+## 安装
 
 ```bash
 pip install filescan
@@ -100,9 +106,9 @@ pip install -e .
 
 ---
 
-# 快速开始（CLI）
+## 快速开始（CLI）
 
-## 文件系统扫描（默认）
+### 文件系统扫描（默认）
 
 扫描当前目录：
 
@@ -137,7 +143,7 @@ out/
 
 ---
 
-## Python AST 扫描
+### Python AST 扫描
 
 扫描 Python 源码：
 
@@ -170,9 +176,51 @@ out/
 └── symbols_edges.csv
 ```
 
+### 用 Meta AST 扫描源码
+
+使用包含 `capture-meta-ast` 的 FileScan 源码检出或构建包，并准备与固定 SHA-256 匹配的 **Meta AST 0.7.1** 可执行文件。
+
+将 `ROOT` 换成待扫描的源码根目录。Meta AST 扫描这个目录。`inputs.json` 是用于产表和核验的源码清单，填写该目录下源文件的绝对路径，涵盖图中涉及的文件。以下以一个包含 C 标头的目录为例。
+
+```json
+["/absolute/path/to/project/src/example.h"]
+```
+
+将示例路径和 `--executable` 换成实际路径。从源码扫描、产图、导入和生成表由这一条命令完成。
+
+```bash
+filescan capture-meta-ast ROOT --inputs inputs.json --executable /path/to/approved/meta-ast -o result --timeout 15
+```
+
+命令会在独立的运行目录保存 `graph.json` 和 `run-evidence.json`。有可用数据时，输出 `result_nodes.csv`、`result_edges.csv`、`result.json` 和 `result_coverage.json`，可立即查询。将 `ordinary` 换成要查的符号。
+
+```bash
+filescan search ROOT ordinary --nodes result_nodes.csv --edges result_edges.csv --coverage result_coverage.json
+```
+
+可用语言和关系范围见 [覆盖结果与语言范围](#覆盖结果与语言范围)。
+
+### 导入 Meta AST 图
+
+已有 [Meta AST schema-v2 图](https://github.com/metacall/meta-ast/tree/b8a8f9e7e55d7a076210f907adf1a96171b7738f) 及对应源码时，可以直接导入。使用已包含这些命令的源码检出或该版本构建的 wheel。旧 PyPI 版本可能没有这些命令。
+
+在保存图和清单的目录执行。将 `ROOT` 换成源码根目录，`inputs.json` 填写该目录下所需源码文件的绝对路径组成的 JSON 数组，两个输入文件名按实际调整。
+
+```bash
+filescan import-meta-ast ROOT --inputs inputs.json --graph saved-graph.json -o result
+```
+
+有可用数据时，命令会写出节点 CSV、关系 CSV、图 JSON 和覆盖回执。没有同轮证据的旧图即使产表，也会显示 `UNVERIFIED` 并返回退出码 `3`。仍可查询这些表，搜索会提示源码版本未核实。
+
+```bash
+filescan search ROOT ordinary --nodes result_nodes.csv --edges result_edges.csv --coverage result_coverage.json
+```
+
+把 `ordinary` 换成要查的符号。多个图、同轮证据和语言覆盖见 [Meta AST 导入参考](#meta-ast-导入参考)。
+
 ---
 
-# 忽略规则（`.fscanignore`）
+## 忽略规则（`.fscanignore`）
 
 `filescan` 使用 `pathspec` 支持 **gitignore 风格规则**。
 
@@ -200,7 +248,7 @@ __pycache__/
 
 ---
 
-# 输出格式
+## 输出格式
 
 两种扫描都会生成：
 
@@ -212,9 +260,9 @@ CSV 文件中包含 schema 元数据注释。
 
 ---
 
-# 文件系统图 Schema
+## 文件系统图 Schema
 
-## 节点（Nodes）
+### 节点（Nodes）
 
 | 字段     | 描述                    |
 | ------ | --------------------- |
@@ -223,7 +271,7 @@ CSV 文件中包含 schema 元数据注释。
 | `name` | 文件或目录名称               |
 | `size` | 文件大小（目录为 `null`）      |
 
-## 边（Edges）
+### 边（Edges）
 
 | 字段         | 描述             |
 | ---------- | -------------- |
@@ -234,9 +282,9 @@ CSV 文件中包含 schema 元数据注释。
 
 ---
 
-# Python AST 图 Schema
+## Python AST 图 Schema
 
-## 节点（Nodes）
+### 节点（Nodes）
 
 | 字段               | 描述                                      |
 | ---------------- | --------------------------------------- |
@@ -250,7 +298,7 @@ CSV 文件中包含 schema 元数据注释。
 | `signature`      | 函数签名                                    |
 | `doc`            | 文档字符串首行                                 |
 
-## 边（Edges）
+### 边（Edges）
 
 | 关系           | 含义       |
 | ------------ | -------- |
@@ -262,9 +310,39 @@ CSV 文件中包含 schema 元数据注释。
 
 ---
 
-# 库方式使用
+## Meta AST 导入参考
 
-## 文件系统扫描
+导入保留图中的符号类别、源码范围和已支持的关系。FileScan 不会自动安装或下载解析器、语法包和可执行程序。`filescan scan --ast` 仍使用内置的 Python 扫描器。
+
+- 有多个已保存图时重复传入 `--graph`。图包含清单外的源码会被拒绝。覆盖结果以清单为准，文本搜索仍可能命中 `ROOT` 下的其他文件。
+- 使用 `search --coverage` 时，FileScan 会对照回执检查根目录、当前源码字节和两张表。省略该参数时沿用原搜索行为。
+
+### 同轮源码证据
+
+已有原生运行记录包含执行前后的源码哈希、图哈希和固定程序身份时，传入 `--run-evidence RECORD`。缺少原始证据的旧图保留为未核实。
+
+从源码重新采集时，按[用 Meta AST 扫描源码](#用-meta-ast-扫描源码)执行。程序异常退出、超时、输出无效或源码变化时会留下失败记录。
+
+### 覆盖结果与语言范围
+
+| **结果** | **含义** |
+| --- | --- |
+| `COMPLETE` | 清单全部纳入，同轮源码和图的证据匹配 |
+| `PARTIAL` | 部分输入跳过或未知，保留可用表 |
+| `UNVERIFIED` | 图对应的源码版本未核实，搜索旧表会显示提示 |
+| `UNSUPPORTED_INPUTS` | 清单没有受支持的输入，未生成已分析的表 |
+
+导入和采集的退出码为 `0` 完整、`3` 部分或未核实但有表、`2` 无已分析的表、`1` 被拒或执行失败。COMPLETE 只说明输入和来源证据通过核对，符号和关系仍可能有缺漏。搜索成功仅说明查询已执行。
+
+固定后端列出 Python、JavaScript、TypeScript、TSX、C、C++、Rust、Go、Ruby。已对一个 C 标头验证原生采集和搜索，并对已保存的 C/C++ 图验证声明与定义的导入和搜索。其余所列语言尚无本轮端到端验收依据。该后端不支持 C#、F# 和 VB.NET。
+
+适配器接收 `file`、`symbol` 节点和 `ownership`、`import` 关系，拒绝其他图类型。混合项目中不支持的文件会单独报告，其文本命中不带语义标签。
+
+---
+
+## 库方式使用
+
+### 文件系统扫描
 
 ```python
 from filescan import GraphBuilder
@@ -276,7 +354,7 @@ builder.export_filesystem("out/tree")
 
 ---
 
-## Python AST 扫描
+### Python AST 扫描
 
 ```python
 from filescan import GraphBuilder
@@ -293,7 +371,7 @@ builder.export_ast("out/symbols")
 
 ---
 
-## 程序化访问
+### 程序化访问
 
 ```python
 from filescan import GraphBuilder
@@ -310,7 +388,7 @@ print(len(builder.ast.nodes))
 
 ---
 
-# 面向 AI 与数据管线设计
+## 面向 AI 与数据管线设计
 
 `filescan` 特别适用于：
 
@@ -335,7 +413,7 @@ print(len(builder.ast.nodes))
 
 ---
 
-# 开发
+## 开发
 
 项目采用 `src/` 结构。
 
@@ -353,59 +431,6 @@ python -m examples.scan_data
 
 ---
 
-# License
+## License
 
 MIT License
-
-
-# 导入 Meta AST 图
-
-Python 仍是默认 AST 扫描器。新增的可选入口可以读取已保存的
-[Meta AST schema-v2 图](https://github.com/metacall/meta-ast/tree/b8a8f9e7e55d7a076210f907adf1a96171b7738f)，
-保留原生符号类别、源码范围和已支持的关系。FileScan 不自动安装或下载解析器、语法包或可执行程序。
-
-`inputs.json` 是 ROOT 内本次源文件绝对路径的 JSON 数组。覆盖结果只对应这份明确清单，
-不代表文本搜索根目录下的所有文件都已分析。
-
-```bash
-filescan import-meta-ast ROOT --inputs inputs.json --graph saved-graph.json -o result
-filescan search ROOT ordinary --nodes result_nodes.csv --edges result_edges.csv --coverage result_coverage.json
-```
-
-多个图可重复传入 `--graph`。导入生成节点 CSV、关系 CSV、JSON 和绑定覆盖回执；
-图包含清单外的源码时会拒绝导入。搜索核对回执的根目录、当前源文件字节与两张表。
-不传 `--coverage` 时沿用已有搜索行为。
-
-## 同轮源码证据
-
-旧图本身不能证明它由当前源码生成。已有原生运行记录包含执行前后源码哈希、图哈希和固定程序身份时，
-可以传入 `--run-evidence RECORD`。不能事后生成清单来认证旧图。
-
-新一次获准的运行可以用采集命令，在执行前后采样并直接接入产表：
-
-```bash
-filescan capture-meta-ast ROOT --inputs inputs.json --executable /path/to/approved/meta-ast -o result --timeout 15
-```
-
-程序必须显式提供，且 SHA256 与固定的 Meta AST 0.7.1 制品相同，不会自动下载。
-执行仍遵守当前宿主权限和正常防护。每次运行保留独立目录；程序失败、超时、输出损坏或源码漂移时，
-只保留失败记录，不生成成功运行证据。
-
-| 结果 | 如何理解 |
-| --- | --- |
-| `COMPLETE` | 清单全部纳入，同轮原生源码与图证据匹配；不代表所有符号和语义关系都完整 |
-| `PARTIAL` | 部分输入跳过或未知，保留可用图数据 |
-| `UNVERIFIED` | 图与源码版本未核实，可查看历史表，但搜索明确提示不能核实当前源码 |
-| `UNSUPPORTED_INPUTS` | 清单没有受支持的输入，不生成已分析的表 |
-
-导入/采集退出码：0 为完整，3 为部分或未核实但有表，2 为无已分析的表，1 为证据被拒或执行失败。
-搜索退出成功只表示查询执行了，不表示所有语言分析成功。
-
-固定后端列出 Python、JavaScript、TypeScript、TSX、C、C++、Rust、Go、Ruby。
-当前真实原生采集和搜索验证了一个 C 标头，已存 C/C++ 图的声明、定义导入及搜索也已验证，
-不据此声称九种语言都完成端到端验收。该后端不支持 C#、F#、VB.NET。
-适配器目前接收 file/symbol 节点与 ownership/import 关系，其他图类型明确拒绝，不猜造关系。
-混合项目中的不支持输入会单独显示，文本命中不会获得不存在的语义标签。原 Python 扫描及其关系不变。
-
-以上命令适用于从本次修订构建的源码或 wheel；旧 PyPI 版本可能不含这些命令。
-新的 PyPI 分发属于单独的版本发布步骤。

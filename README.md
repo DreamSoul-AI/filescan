@@ -1,11 +1,12 @@
 # filescan
 
-**filescan** is a Python tool for analyzing code at scale through **flat graph representations**.
+[简体中文](README_zh.md)
 
-Scan two layers of your codebase and export them as graph data:
+**filescan** exports directory and code structure as queryable node and edge tables. It supports three workflows:
 
-* **📁 Filesystem Graph**: Directory structure → parent/child relationships
-* **🧠 Python AST Graph**: Python source code → modules, classes, functions, and cross-file semantic relationships
+* **Scan a directory.** Use `filescan scan` for files, directories, and parent-child relationships.
+* **Scan Python source.** Use `filescan scan --ast` to run the built-in Astroid parser.
+* **Scan multilingual source with Meta AST.** [`filescan capture-meta-ast`](#cli-scan-source-with-meta-ast) runs the pinned Meta AST executable and produces a graph, node and edge tables, and a coverage receipt. Use [`filescan import-meta-ast`](#cli-import-a-saved-meta-ast-graph) when you already have a graph.
 
 Instead of nested trees, `filescan` produces **flat node and edge tables** (CSV/JSON) suitable for:
 
@@ -65,6 +66,11 @@ edges.csv     (id, source, target, relation, ...)
   - `inherits` — class inherits from base class
   - `references` — any other reference
 
+### Meta AST Multilingual Scanner
+
+- Run the pinned Meta AST executable on source files and convert the new graph to FileScan node and edge tables.
+- Preserve evidence from the same run and use the coverage receipt when searching.
+
 ### ⚙️ Core Capabilities
 
 - Multi-root scanning support
@@ -122,6 +128,48 @@ results/
 └── myproject_ast.json
 ```
 
+### CLI: Scan Source with Meta AST
+
+Use a FileScan checkout or build that includes `capture-meta-ast`. Have the **Meta AST 0.7.1** executable that matches the pinned SHA-256 available.
+
+Replace `ROOT` with the source directory to scan. Meta AST scans that directory. List the absolute paths of the source files for table generation and verification in `inputs.json`, including every source file the graph references. This example assumes a directory with one C header.
+
+```json
+["/absolute/path/to/project/src/example.h"]
+```
+
+Use the actual paths in the manifest and for `--executable`. One command scans the source, generates and imports the graph, and writes the tables.
+
+```bash
+filescan capture-meta-ast ROOT --inputs inputs.json --executable /path/to/approved/meta-ast -o result --timeout 15
+```
+
+The command saves `graph.json` and `run-evidence.json` in a separate run directory. When usable tables are available, it writes `result_nodes.csv`, `result_edges.csv`, `result.json`, and `result_coverage.json`. Replace `ordinary` with the symbol you want to find.
+
+```bash
+filescan search ROOT ordinary --nodes result_nodes.csv --edges result_edges.csv --coverage result_coverage.json
+```
+
+See [Coverage and language support](#coverage-and-language-support) for the available languages and relationships.
+
+### CLI: Import a Saved Meta AST Graph
+
+Use this when you already have a saved [schema-v2 Meta AST graph](https://github.com/metacall/meta-ast/tree/b8a8f9e7e55d7a076210f907adf1a96171b7738f) and the corresponding source files. Use a checkout or wheel built from a revision that includes these commands. Older PyPI releases may lack them.
+
+From the directory containing your graph and manifest, replace `ROOT` with the source root. `inputs.json` is a JSON array of absolute paths to the source files under that root. Use the actual manifest and graph filenames.
+
+```bash
+filescan import-meta-ast ROOT --inputs inputs.json --graph saved-graph.json -o result
+```
+
+The command writes node and edge CSVs, a graph JSON and a coverage receipt when usable tables are available. With an old graph and no same-run evidence, expect `UNVERIFIED` and exit code `3` if tables were written. You can still query the tables, with a warning about the unverified source.
+
+```bash
+filescan search ROOT ordinary --nodes result_nodes.csv --edges result_edges.csv --coverage result_coverage.json
+```
+
+Replace `ordinary` with the symbol to look for. See [Recorded Meta AST graphs](#recorded-meta-ast-graphs) for multiple graphs, same-run evidence and language coverage.
+
 ### CLI: Watch Mode (Auto-Rescan)
 
 ```bash
@@ -149,7 +197,8 @@ filescan uml ./src -o results/uml.md
 ---
 
 ## Library Usage
-## Filesystem Scanner
+
+### Filesystem Scanner
 
 ```python
 from filescan import GraphBuilder
@@ -161,7 +210,7 @@ builder.export_filesystem("output/fs")
 print(f"Found {len(builder.filesystem.nodes)} filesystem nodes")
 ```
 
-## Python AST Scanner
+### Python AST Scanner
 
 ```python
 from filescan import GraphBuilder
@@ -174,7 +223,7 @@ builder.export_ast("output/ast")
 print(f"Indexed symbols: {len(builder.ast.by_qname)}")
 ```
 
-## Advanced: GraphBuilder
+### Advanced: GraphBuilder
 
 ```python
 from filescan import GraphBuilder
@@ -447,6 +496,34 @@ Shows all occurrences with semantic context:
 - Source code context
 - Definition source (if available)
 
+### Recorded Meta AST graphs
+
+Import preserves symbol kinds, source ranges and supported edges. FileScan does not install or download parsers, grammar packages or executables. `filescan scan --ast` still uses the built-in Python scanner.
+
+- Repeat `--graph` for multiple saved graphs. Import rejects sources outside the manifest. Coverage applies to the manifest, even when text search finds other files under `ROOT`.
+- With `search --coverage`, FileScan checks the receipt against the root, current source bytes and both tables. Omitting the flag keeps the existing search behavior.
+
+#### Same-run source evidence
+
+Pass `--run-evidence RECORD` when you already have the native run's before/after source hashes, graph hashes and pinned producer identity. Keep an old graph unverified if its original evidence is missing.
+
+For a new capture, follow [Scan Source with Meta AST](#cli-scan-source-with-meta-ast). A nonzero producer exit, timeout, invalid output, or source change leaves a failure record.
+
+#### Coverage and language support
+
+| Result | Meaning |
+| --- | --- |
+| `COMPLETE` | All listed inputs included and same-run source and graph evidence matched |
+| `PARTIAL` | Some inputs skipped or unknown. Available tables were kept |
+| `UNVERIFIED` | Graph and source version not verified. Searches warn when using historical tables |
+| `UNSUPPORTED_INPUTS` | No listed input supported. No analyzed tables produced |
+
+Import/capture exit codes are `0` for complete, `3` for partial or unverified with tables, `2` when there are no analyzed tables, and `1` on rejection or execution failure. COMPLETE describes input coverage and provenance. Individual symbols or relationships may still be missing. A successful search only confirms that the query ran.
+
+The pinned backend lists Python, JavaScript, TypeScript, TSX, C, C++, Rust, Go and Ruby. Native capture and search were verified on a C header. Saved C/C++ declarations and definitions were also imported and searched. End-to-end coverage for the other listed languages has yet to be established. The backend excludes C#, F# and VB.NET.
+
+The adapter accepts file and symbol nodes plus ownership and import edges. It rejects other graph forms. Unsupported files in a mixed project are reported separately, and their text matches carry no semantic labels.
+
 ### `filescan uml`
 
 Build AST graph and export a Mermaid class diagram markdown file.
@@ -606,69 +683,3 @@ MIT License — see [LICENSE](LICENSE) file.
 ---
 
 **Made with ❤️ by [DreamSoul](https://github.com/DreamSoul-AI)**
-
-
-## Recorded Meta AST graphs
-
-Python remains the default AST scanner. These optional commands import saved
-[schema-v2 Meta AST graphs](https://github.com/metacall/meta-ast/tree/b8a8f9e7e55d7a076210f907adf1a96171b7738f)
-and preserve their symbol kinds, source ranges and supported graph edges.
-No parser, grammar package or executable is installed or downloaded by FileScan.
-
-`inputs.json` is a JSON array of absolute source-file paths under `ROOT`.
-List the intended inputs explicitly; coverage describes this list, not every
-file that text search may find under the root.
-
-```bash
-filescan import-meta-ast ROOT --inputs inputs.json --graph saved-graph.json -o result
-filescan search ROOT ordinary --nodes result_nodes.csv --edges result_edges.csv --coverage result_coverage.json
-```
-
-Repeat `--graph` for multiple saved graphs. Import writes node/edge CSV, JSON
-and a bound coverage receipt. It rejects graph sources outside the manifest.
-Search validates the receipt against the root, current source bytes and both tables.
-Omitting `--coverage` keeps the existing search behavior.
-
-### Same-run source evidence
-
-A saved graph does not by itself establish which source bytes produced it.
-When an existing native-run record includes before/after source hashes, graph
-hashes and the fixed producer identity, pass it with `--run-evidence RECORD`.
-Do not reconstruct a record afterwards to certify an old graph.
-
-For a new authorized run, the explicit capture command collects these hashes
-around the producer, then imports that run's graph:
-
-```bash
-filescan capture-meta-ast ROOT --inputs inputs.json --executable /path/to/approved/meta-ast -o result --timeout 15
-```
-
-The executable must be supplied explicitly and match the pinned Meta AST 0.7.1
-artifact hash. It is never fetched automatically. Normal host protection and
-execution permissions still apply. Each capture keeps its output and evidence
-in a separate run directory. Nonzero exit, timeout, invalid output or source
-changes produce a failure record, not successful run evidence.
-
-| Result | Meaning |
-| --- | --- |
-| `COMPLETE` | All listed inputs are included and native-run source/graph evidence matches. This does not prove every symbol or semantic relation is complete. |
-| `PARTIAL` | Some listed inputs are skipped or unknown; usable graph data is retained. |
-| `UNVERIFIED` | Graph/source version is not established. Tables may be inspected as historical data; search prints an explicit warning. |
-| `UNSUPPORTED_INPUTS` | No listed input is supported; no analyzed tables are produced. |
-
-Import/capture exit codes: 0 complete, 3 partial or unverified tables, 2 no analyzed
-tables, 1 rejected evidence or failed execution. A successful search exit code
-means the query ran, not that every language was analyzed.
-
-The fixed backend lists Python, JavaScript, TypeScript, TSX, C, C++, Rust, Go
-and Ruby. Native capture and search have been exercised on a C header; saved
-C/C++ declarations and definitions have been imported and searched. This does
-not claim end-to-end validation of all nine languages. C#, F# and VB.NET are
-not supported by this backend. The adapter currently accepts file/symbol nodes
-and ownership/import edges; other graph forms are rejected rather than invented.
-Mixed unsupported input is reported explicitly and does not gain semantic labels.
-The existing Python scanner and its relationships are unchanged.
-
-These commands are available from a checkout or wheel built from this revision;
-an older PyPI release may not include them. Publishing a new PyPI version is a
-separate release step.
