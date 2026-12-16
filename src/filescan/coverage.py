@@ -74,6 +74,13 @@ def print_coverage(report, root):
           f"{counts['included']}/{counts['requested']} inputs included; " +
           f"{counts['skipped']} skipped; {counts['unknown']} unknown")
     print('Coverage applies to the receipt input list, not every file under the search root.')
+    projection = report.get('projection')
+    if projection and (projection['omitted_data_nodes'] or projection['omitted_flow_edges']):
+        print(f"Projection omitted {projection['omitted_data_nodes']} data nodes and "
+              f"{projection['omitted_flow_edges']} flow edges.")
+    if projection and projection.get('omitted_external_nodes'):
+        print(f"Projection omitted {projection['omitted_external_nodes']} external dependency nodes and "
+              f"{projection['omitted_external_imports']} unresolved import edges.")
     if report.get('coverage_status'):
         print('Input inclusion: '+report['coverage_status'].upper()+' (not source-version verification)')
     provenance = report['source_provenance']

@@ -1,4 +1,5 @@
 """Portable producer/coverage regressions; no native parser is executed by tests."""
+import csv
 import json
 from pathlib import Path
 import subprocess
@@ -39,6 +40,60 @@ def test_saved_graph_without_run_evidence_stays_unverified(sample):
     assert receipt['analysis_success'] is False
     assert receipt['coverage_status'] == 'complete'
     assert 'ordinary' in prefix.with_name('result_nodes.csv').read_text()
+
+
+def test_dataflow_projection_keeps_references_and_rejects_unknown_kinds(sample, capsys):
+    root, source, graph, prefix = sample
+    raw = json.loads(graph.read_text())
+    raw['nodes'].append({'id': 2, 'kind': 'data', 'name': 'value', 'data_scope': 'parameter'})
+    raw['edges'].extend([
+        {'source': 2, 'target': 1, 'kind': 'flow', 'confidence': 0.9},
+        {'source': 0, 'target': 1, 'kind': 'reference', 'confidence': 1.0},
+    ])
+    graph.write_text(json.dumps(raw), encoding='utf-8')
+
+    assert import_recorded_graphs(root, [source], [graph], prefix) == 3
+    assert 'Projection omitted 1 data nodes and 1 flow edges.' in capsys.readouterr().out
+    edges = prefix.with_name('result_edges.csv')
+    nodes = prefix.with_name('result_nodes.csv')
+    receipt = read_coverage(prefix.with_name('result_coverage.json'), root, nodes, edges)
+    assert receipt['projection'] == {'omitted_data_nodes': 1, 'omitted_flow_edges': 1}
+    with edges.open(encoding='utf-8', newline='') as stream:
+        rows = csv.DictReader(line for line in stream if not line.startswith('#'))
+        assert {(row['relation'], row['upstream_kind']) for row in rows} == {
+            ('contains', 'ownership'), ('references', 'reference'),
+        }
+
+    raw['edges'][-1]['kind'] = 'unknown_edge'
+    graph.write_text(json.dumps(raw), encoding='utf-8')
+    with pytest.raises(ValueError, match='Unexpected source edge kind: unknown_edge'):
+        import_recorded_graphs(root, [source], [graph], prefix.with_name('bad_edge'))
+    raw['edges'][-1]['kind'] = 'reference'
+    raw['nodes'][-1]['kind'] = 'unknown_node'
+    graph.write_text(json.dumps(raw), encoding='utf-8')
+    with pytest.raises(ValueError, match='Unexpected source node kind: unknown_node'):
+        import_recorded_graphs(root, [source], [graph], prefix.with_name('bad_node'))
+    assert not prefix.with_name('bad_edge_coverage.json').exists()
+    assert not prefix.with_name('bad_node_coverage.json').exists()
+
+
+def test_external_import_is_reported_without_fabricating_a_source_file(sample):
+    root, source, graph, prefix = sample
+    raw = json.loads(graph.read_text())
+    raw['nodes'].append({'id': 2, 'kind': 'external', 'path': '@helper', 'language': 'typescript'})
+    raw['edges'].append({'source': 0, 'target': 2, 'kind': 'import', 'confidence': 1.0})
+    graph.write_text(json.dumps(raw), encoding='utf-8')
+
+    assert import_recorded_graphs(root, [source], [graph], prefix) == 3
+    receipt = json.loads(prefix.with_name('result_coverage.json').read_text())
+    assert receipt['projection']['external_dependencies'] == ['@helper']
+    assert receipt['projection']['omitted_external_imports'] == 1
+    assert '@helper' not in prefix.with_name('result_nodes.csv').read_text()
+
+    raw['edges'][-1]['kind'] = 'reference'
+    graph.write_text(json.dumps(raw), encoding='utf-8')
+    with pytest.raises(ValueError, match='Unexpected external node in reference edge'):
+        import_recorded_graphs(root, [source], [graph], prefix)
 
 
 def test_mixed_coverage_preserves_supported_graph(sample):

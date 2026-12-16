@@ -170,6 +170,12 @@ filescan search ROOT ordinary --nodes result_nodes.csv --edges result_edges.csv 
 
 Replace `ordinary` with the symbol to look for. See [Recorded Meta AST graphs](#recorded-meta-ast-graphs) for multiple graphs, same-run evidence and language coverage.
 
+### CLI Per-Language Backends
+
+Run `filescan scan-language ROOT --language LANGUAGE --inputs inputs.json -o result` for JavaScript, TypeScript, TSX, C, C++, Go, Rust, or Ruby. This writes searchable FileScan tables for an explicit list of source files. For Python, run `filescan scan ROOT --ast-only`.
+
+The fixture guide lists the pinned tools, compiler and optional language server settings, supported relations, and reproducible comparisons against fixed Meta AST. [Per-language backend guide](examples/language_backends/README.md)
+
 ### CLI: Watch Mode (Auto-Rescan)
 
 ```bash

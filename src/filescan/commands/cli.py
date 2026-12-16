@@ -252,6 +252,24 @@ def cmd_capture_meta_ast(args):
         raise SystemExit(result)
 
 
+def cmd_scan_language(args):
+    import json
+    from ..language_scan import scan_language
+
+    try:
+        inputs = json.loads(Path(args.inputs).read_text(encoding='utf-8-sig'))
+        if not isinstance(inputs, list) or not all(isinstance(path, str) for path in inputs):
+            raise ValueError('inputs must be a JSON array of source paths')
+        result = scan_language(args.root, inputs, args.language, args.output, node=args.node,
+                               typescript=args.typescript, config=args.config, clang_args=args.clang_arg,
+                               compile_commands=args.compile_commands, go=args.go,
+                               lsp_config=args.lsp_config, timeout=args.timeout)
+    except (OSError, ValueError, KeyError, TypeError, ImportError) as error:
+        raise SystemExit(f'Language scan failed: {error}') from error
+    if result:
+        raise SystemExit(result)
+
+
 def main():
     parser = argparse.ArgumentParser()
     sub = parser.add_subparsers(dest="command", required=True)
@@ -347,6 +365,22 @@ def main():
     capture.add_argument('--timeout', type=float, default=15)
     capture.add_argument('-o', '--output', required=True)
     capture.set_defaults(func=cmd_capture_meta_ast)
+
+    language = sub.add_parser('scan-language', help='Analyze explicit sources with a language backend')
+    language.add_argument('root')
+    from ..language_scan import LANGUAGE_EXTENSIONS
+    language.add_argument('--language', required=True, choices=LANGUAGE_EXTENSIONS)
+    language.add_argument('--inputs', required=True, help='JSON array of source paths')
+    language.add_argument('--node', help='Path to the Node.js executable')
+    language.add_argument('--typescript', help='Path to the installed TypeScript compiler package')
+    language.add_argument('--config', help='Optional tsconfig.json under the project root')
+    language.add_argument('--clang-arg', action='append', default=[], help='Clang argument; pass as --clang-arg=FLAG')
+    language.add_argument('--compile-commands', help='Directory containing compile_commands.json')
+    language.add_argument('--go', help='Path to the Go toolchain executable')
+    language.add_argument('--lsp-config', help='JSON configuration of an explicit stdio language server')
+    language.add_argument('--timeout', type=float, default=60, help='Subprocess timeout in seconds')
+    language.add_argument('-o', '--output', required=True, help='Prefix for tables and bound coverage receipt')
+    language.set_defaults(func=cmd_scan_language)
 
     args = parser.parse_args()
     args.func(args)

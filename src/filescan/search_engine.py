@@ -1,6 +1,7 @@
 import os
 import subprocess
 import json
+from collections import defaultdict
 from pathlib import Path
 from typing import List, Dict, Any, Optional
 
@@ -48,6 +49,7 @@ class SearchEngine:
 
         # Resolve semantic targets by symbol name
         target_ids = set(self.graph.by_name.get(query, []))
+        occurrences = self._positioned_relations(target_ids)
 
         for m in matches:
             file_path = Path(m["file"]).resolve()
@@ -84,12 +86,19 @@ class SearchEngine:
                 except (ValueError, TypeError):
                     pass
 
-            # -------------------------------------------------
-            # 2️⃣ Semantic relation
-            # -------------------------------------------------
+            if match_type == "unknown":
+                positioned = [edge for edge in occurrences.get((module_path, m["line"]), ())
+                              if any(start < int(edge["end_column"]) and end > int(edge["column"])
+                                     for start, end in m.get("spans", ()))]
+                if positioned:
+                    edge = min(positioned, key=lambda item: PRIORITY.get(item["relation"], 99))
+                    match_type = edge["relation"]
+                    container_id = edge["source"]
+                    container = self.graph.nodes[container_id]
+
             if match_type == "unknown" and container_id and target_ids:
                 for edge in self.graph.out_edges.get(container_id, []):
-                    if edge["target"] in target_ids:
+                    if edge["target"] in target_ids and "column" not in edge:
                         match_type = edge.get("relation", "unknown")
                         break
 
@@ -111,6 +120,17 @@ class SearchEngine:
         )
 
         return results
+
+    def _positioned_relations(self, targets):
+        occurrences = defaultdict(list)
+        for target in targets:
+            for edge in self.graph.in_edges.get(target, ()):
+                if edge.get("column") in (None, "") or edge["lineno"] != edge["end_lineno"]:
+                    continue
+                source = self.graph.nodes[edge["source"]]
+                path = os.path.normpath(source["module_path"])
+                occurrences[path, int(edge["lineno"])].append(edge)
+        return occurrences
 
     # -------------------------------------------------
     # Symbol Resolver
@@ -170,6 +190,7 @@ class SearchEngine:
                     "file": event["data"]["path"]["text"],
                     "line": event["data"]["line_number"],
                     "text": event["data"]["lines"]["text"],
+                    "spans": [(match["start"], match["end"]) for match in event["data"]["submatches"]],
                 }
 
         proc.wait()

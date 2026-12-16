@@ -9,6 +9,7 @@ from .coverage import bind_coverage, print_coverage, sha256
 
 CAP = {'backend': 'metacall/meta-ast', 'version': '0.7.1', 'commit': 'b8a8f9e7e55d7a076210f907adf1a96171b7738f', 'exe_sha256': 'd9e4c499c42f6081fb160ad49661056465410cbd996ca1efcd779c453eefa708', 'packs': [{'name': 'python', 'sha': 'f7fea50725f93c46075c8bff7ee60cdfb904b5a4', 'url': 'https://github.com/metacall/meta-ast/blob/b8a8f9e7e55d7a076210f907adf1a96171b7738f/src/language/python.rs', 'extensions': ['py', 'pyi']}, {'name': 'javascript', 'sha': '05fc6c18e3bcad4899c554f0f97259102efc7624', 'url': 'https://github.com/metacall/meta-ast/blob/b8a8f9e7e55d7a076210f907adf1a96171b7738f/src/language/javascript.rs', 'extensions': ['js', 'mjs', 'cjs']}, {'name': 'typescript', 'sha': 'c01b4a510f46fe45f734333d267dca5cc144a6fe', 'url': 'https://github.com/metacall/meta-ast/blob/b8a8f9e7e55d7a076210f907adf1a96171b7738f/src/language/typescript.rs', 'extensions': ['ts', 'cts', 'mts']}, {'name': 'tsx', 'sha': 'c606da2e7454fb2f1e627433ee94a9ff5e5a4205', 'url': 'https://github.com/metacall/meta-ast/blob/b8a8f9e7e55d7a076210f907adf1a96171b7738f/src/language/tsx.rs', 'extensions': ['tsx']}, {'name': 'c', 'sha': '3e4a7a6cf09954af64946f1c26f23b4fc87103c6', 'url': 'https://github.com/metacall/meta-ast/blob/b8a8f9e7e55d7a076210f907adf1a96171b7738f/src/language/c.rs', 'extensions': ['c', 'h']}, {'name': 'cpp', 'sha': '1e67d6e53da1c22a3403bddeb7334286b7cc5ac5', 'url': 'https://github.com/metacall/meta-ast/blob/b8a8f9e7e55d7a076210f907adf1a96171b7738f/src/language/cpp.rs', 'extensions': ['cc', 'cpp', 'cxx', 'hpp']}, {'name': 'rust', 'sha': '33281847c943291420a21141cefd88a46e87202b', 'url': 'https://github.com/metacall/meta-ast/blob/b8a8f9e7e55d7a076210f907adf1a96171b7738f/src/language/rust.rs', 'extensions': ['rs']}, {'name': 'go', 'sha': '8aac6afc1a96660339d53c16727487096d542d91', 'url': 'https://github.com/metacall/meta-ast/blob/b8a8f9e7e55d7a076210f907adf1a96171b7738f/src/language/go.rs', 'extensions': ['go']}, {'name': 'ruby', 'sha': '6f91121e063cb724409a8f866e0737432564cc45', 'url': 'https://github.com/metacall/meta-ast/blob/b8a8f9e7e55d7a076210f907adf1a96171b7738f/src/language/ruby.rs', 'extensions': ['rb', 'gemspec']}]}
 EXTENSIONS = {"."+ext: pack["name"] for pack in CAP["packs"] for ext in pack["extensions"]}
+RELATION_BY_TYPE = {"ownership": "contains", "import": "imports", "reference": "references"}
 
 def key(path):
     return os.path.normcase(str(Path(path).resolve()))
@@ -69,8 +70,11 @@ def project_graph(raw, target, ids, input_root):
     language_by_path = {
         node["path"]: node["language"] for node in raw["nodes"] if node["kind"] == "file"
     }
+    external_ids = {node['id'] for node in raw['nodes'] if node['kind'] == 'external'}
     node_ids = {}
     for node in raw["nodes"]:
+        if node["kind"] in ("data", "external"):
+            continue
         if node["kind"] == "file":
             absolute = node["path"]
             path = relative_path(absolute, input_root)
@@ -96,10 +100,11 @@ def project_graph(raw, target, ids, input_root):
             "byte_start": byte_start, "byte_end": byte_end,
         })
 
-    relation_by_type = {"ownership": "contains", "import": "imports"}
     for edge in raw["edges"]:
+        if edge["kind"] == "flow" or edge["target"] in external_ids:
+            continue
         source_id, target_id = node_ids[edge["source"]], node_ids[edge["target"]]
-        relation = relation_by_type[edge["kind"]]
+        relation = RELATION_BY_TYPE[edge["kind"]]
         ids.add_edge(target, f"meta-edge:{source_id}:{target_id}:{relation}", {
             "source": source_id, "target": target_id, "relation": relation,
             "lineno": None, "end_lineno": None, "upstream_kind": edge["kind"],
@@ -146,16 +151,58 @@ def import_recorded_graphs(root, inputs, graph_paths, output, run_evidence=None)
     graph_paths = [Path(p).resolve() for p in graph_paths]
     recorded = [json.loads(p.read_text(encoding='utf-8-sig')) for p in graph_paths]
     allowed = {key(p) for p in paths}
+    omitted_data_nodes = omitted_flow_edges = omitted_external_imports = 0
+    external_dependencies = []
     for graph in recorded:
         if graph.get('schema_version') != 2:
             raise ValueError('expected Meta AST schema_version 2')
+        node_kinds = {}
         for node in graph['nodes']:
-            path = node.get('path') if node['kind'] == 'file' else node.get('file_path')
+            kind = node['kind']
+            if node['id'] in node_kinds:
+                raise ValueError('graph contains a duplicate node ID')
+            node_kinds[node['id']] = kind
+            if kind == 'data':
+                omitted_data_nodes += 1
+                continue
+            if kind == 'external':
+                if not isinstance(node.get('path'), str) or not node['path']:
+                    raise ValueError('external node lacks a dependency specifier')
+                external_dependencies.append(node['path'])
+                continue
+            if kind not in ('file', 'symbol'):
+                raise ValueError(f'Unexpected source node kind: {kind}')
+            path = node.get('path') if kind == 'file' else node.get('file_path')
             if path is None or key(path) not in allowed:
                 raise ValueError('graph node source outside explicit input manifest')
+        for edge in graph['edges']:
+            kind = edge['kind']
+            if kind != 'flow' and kind not in RELATION_BY_TYPE:
+                raise ValueError(f'Unexpected source edge kind: {kind}')
+            endpoints = (node_kinds.get(edge['source']), node_kinds.get(edge['target']))
+            if None in endpoints:
+                raise ValueError('graph edge endpoint is missing')
+            if 'external' in endpoints:
+                if kind != 'import' or endpoints != ('file', 'external'):
+                    raise ValueError(f'Unexpected external node in {kind} edge')
+                omitted_external_imports += 1
+                continue
+            if kind == 'flow':
+                omitted_flow_edges += 1
+            elif 'data' in endpoints:
+                raise ValueError(f'Unexpected data node in {kind} edge')
     provenance = verify_run_evidence(run_evidence, paths, graph_paths)
     coverage = assess(paths, recorded)
     coverage['source_provenance'] = provenance
+    if omitted_data_nodes or omitted_flow_edges or external_dependencies:
+        coverage['projection'] = {
+            'omitted_data_nodes': omitted_data_nodes,
+            'omitted_flow_edges': omitted_flow_edges,
+        }
+    if external_dependencies:
+        coverage['projection'].update(omitted_external_nodes=len(external_dependencies),
+                                      omitted_external_imports=omitted_external_imports,
+                                      external_dependencies=sorted(set(external_dependencies)))
     prefix = Path(output).resolve().with_suffix('')
     prefix.parent.mkdir(parents=True, exist_ok=True)
     nodes = prefix.with_name(prefix.name+'_nodes.csv')
