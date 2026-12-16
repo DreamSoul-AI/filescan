@@ -218,6 +218,12 @@ filescan search ROOT ordinary --nodes result_nodes.csv --edges result_edges.csv 
 
 把 `ordinary` 换成要查的符号。多个图、同轮证据和语言覆盖见 [Meta AST 导入参考](#meta-ast-导入参考)。
 
+### 用语言后端扫描源码
+
+`filescan scan-language ROOT --language LANGUAGE --inputs inputs.json -o result` 接受显式清单，产出可以直接交给 `filescan search` 的节点表、关系表和覆盖回执。JavaScript、TypeScript、TSX、C、C++、Go、Rust 和 Ruby 可按语言运行。Python 使用已有的 `filescan scan ROOT --ast-only`。
+
+工具版本、编译参数、可选 LSP、逐语言样例和复验命令见 [语言后端与验收](examples/language_backends/README.md)。
+
 ---
 
 ## 忽略规则（`.fscanignore`）
@@ -313,6 +319,8 @@ CSV 文件中包含 schema 元数据注释。
 ## Meta AST 导入参考
 
 导入保留图中的符号类别、源码范围和已支持的关系。FileScan 不会自动安装或下载解析器、语法包和可执行程序。`filescan scan --ast` 仍使用内置的 Python 扫描器。
+
+原生 `reference` 投影为 `references`。已知的 data 节点、flow 边及外部依赖导入会从源码表中省略，回执会记录数量和未解析的外部依赖。未知关系仍会被拒绝。
 
 - 有多个已保存图时重复传入 `--graph`。图包含清单外的源码会被拒绝。覆盖结果以清单为准，文本搜索仍可能命中 `ROOT` 下的其他文件。
 - 使用 `search --coverage` 时，FileScan 会对照回执检查根目录、当前源码字节和两张表。省略该参数时沿用原搜索行为。

@@ -1,0 +1,5 @@
+{
+    "crates": [
+        {"root_module": "lib.rs", "edition": "2021", "deps": [], "is_workspace_member": true}
+    ]
+}

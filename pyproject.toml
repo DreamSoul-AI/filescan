@@ -30,6 +30,11 @@ dependencies = [
 [project.urls]
 Homepage = "https://github.com/DreamSoul-AI/filescan"
 
+[project.optional-dependencies]
+clang = ["libclang==18.1.1"]
+rust = ["tree-sitter==0.25.2", "tree-sitter-rust==0.24.2"]
+ruby = ["tree-sitter==0.25.2", "tree-sitter-ruby==0.23.1"]
+
 [project.scripts]
 filescan = "filescan.commands.cli:main"
 
@@ -40,4 +45,4 @@ package-dir = { "" = "src" }
 where = ["src"]
 
 [tool.setuptools.package-data]
-filescan = ["README.md", "README_zh.md", "LICENSE", "default.fscanignore"]
+filescan = ["README.md", "README_zh.md", "LICENSE", "default.fscanignore", "typescript_backend.cjs", "go_backend.go"]
