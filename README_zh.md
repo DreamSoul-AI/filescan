@@ -31,7 +31,7 @@
 
 `filescan` 使用扁平图模型：
 
-```
+```text
 nodes.csv
 edges.csv
 ```
@@ -135,7 +135,7 @@ filescan scan ./data -o out/tree
 
 输出结果：
 
-```
+```text
 out/
 ├── tree_nodes.csv
 └── tree_edges.csv
@@ -170,7 +170,7 @@ filescan uml ./src -o out/uml.md
 
 输出结果：
 
-```
+```text
 out/
 ├── symbols_nodes.csv
 └── symbols_edges.csv
